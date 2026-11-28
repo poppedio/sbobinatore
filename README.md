@@ -33,7 +33,7 @@ Servono circa 15 minuti la prima volta, quasi tutti di attesa per i download. Le
 
 Si apre una finestra nera con del testo: è normale. La prima volta scarica e installa i componenti (qualche minuto, qualche centinaio di MB). Lo script ti chiede anche se installare `ffmpeg`, un programma che rende più veloce la lettura di audio e video: rispondi S se puoi. Alla fine si apre il browser con Sbobinatore. **Lascia aperta la finestra nera finché usi il programma**: per chiudere tutto basta chiuderla.
 
-**4. Trascrivi la prima lezione.** Nella pagina scegli la scheda *File sul computer* e incolla il percorso della registrazione, oppure usa *Carica file* e trascina il file nel riquadro. Premi **Trascrivi**. La prima volta viene scaricato il modello di riconoscimento vocale (circa 1,6 GB): l'app te lo avvisa e possono passare alcuni minuti prima che la barra di avanzamento inizi a muoversi. Poi la trascrizione va da sola e puoi seguire il progresso.
+**4. Trascrivi la prima lezione.** Nella pagina scegli la scheda *File sul computer* e incolla il percorso della registrazione, oppure usa *Carica file* e trascina il file nel riquadro. Premi **Trascrivi**. La prima volta viene scaricato il modello di riconoscimento vocale (circa 1,6 GB): l'app te lo avvisa e la barra mostra quanto ne ha scaricato. Poi la trascrizione va da sola e puoi seguire il progresso.
 
 Quando è finita trovi il testo con i minuti, un pacchetto di studio di base e i pulsanti per scaricare tutto in Word, Markdown o testo semplice (e, sotto "Altri formati", RTF, sottotitoli e JSON).
 
@@ -67,7 +67,7 @@ Senza Ollama il pacchetto studio è essenziale. Con Ollama, un programma gratuit
 
 - **Il doppio clic non fa niente o si apre un editor di testo** (Mac): vedi il punto 3, serve il comando `chmod +x`.
 - **"Python non è installato" ma l'ho installato** (Windows): quasi sempre manca la spunta *Add python.exe to PATH*. Reinstalla Python spuntandola.
-- **Sembra bloccato**: il primo avvio e la prima trascrizione scaricano file grandi senza mostrare una barra. Aspetta qualche minuto e guarda la finestra nera: lì compaiono i messaggi.
+- **Sembra bloccato**: il primo avvio scarica file grandi senza mostrare una barra: aspetta qualche minuto e guarda la finestra nera, lì compaiono i messaggi. Alla prima trascrizione la barra mostra il download del modello: se scrive "nessun dato", controlla la connessione a internet.
 - **È lento**: su computer senza scheda video NVIDIA e senza chip Apple Silicon la trascrizione può durare quanto la lezione o più. Nella barra laterale scegli il modello Whisper `small` o `medium`.
 - **Il browser non si apre**: apri tu il browser e vai all'indirizzo che la finestra nera mostra dopo "Local URL" (di solito `http://localhost:8501`).
 - **Ho chiuso la pagina per sbaglio**: niente paura, la trascrizione continua. Riapri l'indirizzo e trova la lezione nella scheda *Lezioni già elaborate*.

@@ -27,7 +27,15 @@ jobs:
         run: |
           ./python/python.exe -c "from streamlit.testing.v1 import AppTest; at = AppTest.from_file('app.py', default_timeout=180).run(); assert not at.exception, at.exception; print('app ok, titolo:', at.title[0].value)"
 
-      - name: Test 2, il lanciatore avvia il server
+      - name: Test 2, il download del modello mostra l'avanzamento
+        shell: pwsh
+        working-directory: build/Sbobinatore
+        env:
+          PYTHONUTF8: "1"
+        run: |
+          ./python/python.exe ../../packaging/windows/test_download.py
+
+      - name: Test 3, il lanciatore avvia il server
         shell: pwsh
         env:
           STREAMLIT_SERVER_HEADLESS: "true"

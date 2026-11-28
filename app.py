@@ -660,8 +660,8 @@ if transcribe_job is None and not transcript:
     pieces = [f"Modello **{model_size}** su {accelerator_label(accel)}: tempo stimato {est}" if source.get("duration")
               else f"Modello **{model_size}** su {accelerator_label(accel)}."]
     if not model_is_downloaded(model_size, backend):
-        pieces.append(f"La prima volta il modello viene scaricato (circa {MODEL_DOWNLOAD_GB.get(model_size, 1.6):g} GB): "
-                      "possono servire alcuni minuti in più e la barra parte solo dopo il download.")
+        pieces.append(f"Quando premi Trascrivi il modello viene prima scaricato (circa {MODEL_DOWNLOAD_GB.get(model_size, 1.6):g} GB, "
+                      "solo la prima volta): la barra mostra il download, poi parte la trascrizione.")
     if accel == "cpu" and model_size in ("large-v3", "large-v3-turbo", "medium") and (source.get("duration") or 0) > 1800:
         pieces.append("Su sola CPU è lento: se hai fretta scegli `small` nella barra laterale, poi ritrascrivi con calma.")
     st.info(" ".join(pieces))

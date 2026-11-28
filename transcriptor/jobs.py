@@ -28,11 +28,14 @@ class Job:
 
     def set_progress(self, stage: str, done: float, total: float, message: str) -> None:
         with self._lock:
+            same_download = stage == "download" and self.stage == "download"
             self.stage = stage
             self.done = float(done)
             self.total = float(total) if total else 1.0
             self.message = message
-            if message and (not self.log or self.log[-1] != message):
+            if message and same_download and self.log:
+                self.log[-1] = message  # il download aggiorna ogni secondo: una riga sola nel registro
+            elif message and (not self.log or self.log[-1] != message):
                 self.log.append(message)
                 if len(self.log) > 200:
                     self.log = self.log[-200:]

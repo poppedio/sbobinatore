@@ -102,14 +102,133 @@ def model_repo_for(model_size: str, backend: str) -> str:
     return FASTER_WHISPER_REPOS.get(faster_model_for(model_size), FASTER_WHISPER_REPOS["large-v3-turbo"])
 
 
-def model_is_downloaded(model_size: str, backend: str = "auto") -> bool:
-    """True se il modello Whisper è già nella cache di Hugging Face (nessun download al primo uso)."""
+MODEL_WEIGHT_FILES = ("model.bin", "weights.safetensors", "weights.npz")
+
+
+def model_cache_folder(model_size: str, backend: str = "auto") -> Path:
     repo = model_repo_for(model_size, backend)
-    folder = hf_hub_cache_dir() / ("models--" + repo.replace("/", "--")) / "snapshots"
+    return hf_hub_cache_dir() / ("models--" + repo.replace("/", "--"))
+
+
+def model_is_downloaded(model_size: str, backend: str = "auto") -> bool:
+    """True se i pesi del modello Whisper sono già completi nella cache di Hugging Face.
+
+    Un download interrotto lascia solo i file piccoli nello snapshot: finché mancano i pesi va ripreso.
+    """
+    folder = model_cache_folder(model_size, backend) / "snapshots"
     try:
-        return any(any(snap.iterdir()) for snap in folder.iterdir() if snap.is_dir())
+        return any((snap / name).exists() for snap in folder.iterdir() if snap.is_dir() for name in MODEL_WEIGHT_FILES)
     except OSError:
         return False
+
+
+# --- download del modello con avanzamento ---
+def _folder_bytes(folder: Path) -> int:
+    """Byte presenti su disco, compresi i file parziali. os.stat sul file: su Windows l'elenco della cartella è in ritardo."""
+    total = 0
+    for root, _dirs, files in os.walk(folder):
+        for name in files:
+            path = os.path.join(root, name)
+            try:
+                if not os.path.islink(path):
+                    total += os.stat(path).st_size
+            except OSError:
+                pass
+    return total
+
+
+def _fmt_bytes(num_bytes: float) -> str:
+    if num_bytes >= 1e9:
+        return f"{num_bytes / 1e9:.1f} GB".replace(".", ",")
+    return f"{num_bytes / 1e6:.0f} MB"
+
+
+FASTER_WHISPER_FILES = ["config.json", "preprocessor_config.json", "model.bin", "tokenizer.json", "vocabulary.*"]
+
+
+class _NullWriter:
+    def write(self, _text: str) -> int:
+        return 0
+
+    def flush(self) -> None:
+        pass
+
+
+def _byte_bars(bars: list):
+    """Classe tqdm muta che registra le proprie istanze: huggingface_hub vi riporta i byte ricevuti dalla rete."""
+    from tqdm import tqdm
+
+    class _Recorder(tqdm):
+        def __init__(self, *args, **kwargs):
+            kwargs.pop("name", None)
+            kwargs.update(file=_NullWriter(), disable=False)
+            super().__init__(*args, **kwargs)
+            bars.append(self)
+
+    return _Recorder
+
+
+def _reported_bytes(bars: list) -> int:
+    return int(max((getattr(bar, "n", 0) or 0 for bar in list(bars) if getattr(bar, "unit", "") == "B"), default=0))
+
+
+def _fetch_model_files(model_size: str, backend: str, bars: list) -> None:
+    from huggingface_hub import snapshot_download
+
+    patterns = None if resolve_backend(backend) == "mlx-whisper" else FASTER_WHISPER_FILES
+    snapshot_download(model_repo_for(model_size, backend), allow_patterns=patterns, tqdm_class=_byte_bars(bars))
+
+
+def download_model_with_progress(
+    model_size: str,
+    backend: str,
+    progress: ProgressFn,
+    cancel_event: Optional[threading.Event] = None,
+    poll_seconds: float = 1.0,
+    stall_seconds: float = 45.0,
+    fetch: Callable[[str, str, list], None] = _fetch_model_files,
+) -> None:
+    """Scarica il modello nella cache di Hugging Face e ne riporta l'avanzamento.
+
+    Si prende il maggiore tra i byte che huggingface_hub dice di aver ricevuto e quelli già nella cartella
+    del modello: le versioni vecchie non riportano i byte, quelle recenti scrivono su disco a grossi scatti.
+    """
+    folder = model_cache_folder(model_size, backend)
+    total = MODEL_DOWNLOAD_GB.get(model_size, 1.6) * 1e9
+    outcome: Dict[str, BaseException] = {}
+    bars: list = []
+
+    def worker() -> None:
+        try:
+            fetch(model_size, backend, bars)
+        except BaseException as exc:  # noqa: BLE001
+            outcome["error"] = exc
+
+    thread = threading.Thread(target=worker, name="model-download", daemon=True)
+    thread.start()
+    samples: List[Tuple[float, int]] = []
+    last_size, last_change = -1, time.time()
+    while thread.is_alive():
+        if cancel_event is not None and cancel_event.is_set():
+            raise TranscriptionCancelled("Trascrizione annullata.")
+        now, size = time.time(), max(_folder_bytes(folder), _reported_bytes(bars))
+        if size != last_size:
+            last_size, last_change = size, now
+        samples = [item for item in samples if now - item[0] <= 15.0] + [(now, size)]
+        message = f"Scarico il modello {model_size} (solo la prima volta): {_fmt_bytes(size)} di circa {_fmt_bytes(total)}"
+        span = now - samples[0][0]
+        speed = (size - samples[0][1]) / span if span >= 3.0 else 0.0
+        if now - last_change >= stall_seconds:
+            message += f" · nessun dato da {int(now - last_change)} s: controlla la connessione a internet"
+        elif speed > 0:
+            message += f" · {speed / 1e6:.1f} MB/s".replace(".", ",")
+            remaining = (total - size) / speed
+            if remaining >= 90:
+                message += f", ancora circa {int(round(remaining / 60))} min"
+        progress("download", min(size, total * 0.99), total, message)
+        thread.join(poll_seconds)
+    if "error" in outcome:
+        raise outcome["error"]
 
 
 # --- cache dei modelli (un caricamento per processo) ---
@@ -239,6 +358,9 @@ def transcribe_audio(
     resolved = resolve_backend(backend)
     fallback_reason = None
     fw_model = None
+    if not model_is_downloaded(model_size, resolved):
+        download_model_with_progress(model_size, resolved, progress, cancel_event)
+        check_cancel()
     if resolved == "faster-whisper":
         progress("load", 0, duration, f"Carico faster-whisper {faster_model_for(model_size)} ({device}/{compute_type})…")
         fw_model = get_faster_whisper_model(faster_model_for(model_size), device, compute_type)
